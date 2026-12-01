@@ -23,9 +23,15 @@ Panel {
   property string discoveryError: ""
   property string streamError: ""
   property bool mirroring: false
+  property string streamingAddress: ""
+  property bool extendSessionActive: false
+  property bool pendingExtendStart: false
   property string networkDescription: ""
   property string firewallError: ""
   property bool firewallManaged: false
+  property bool virtualDisplayActive: false
+  property string virtualDisplayInfo: ""
+  property string virtualDisplayError: ""
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.45)
@@ -36,7 +42,11 @@ Panel {
 
   function open() {
     root.controller.show()
-    Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
+    Qt.callLater(function() {
+      if (!root.opened) return
+      if (root.pairingPromptActive) pairingCode.forceActiveFocus()
+      else keyCatcher.forceActiveFocus()
+    })
   }
 
   function close() { root.controller.hide() }
@@ -58,6 +68,7 @@ Panel {
       onCloseRequested: root.close()
 
       Flickable {
+        id: panelScroll
         anchors.fill: parent
         contentWidth: width
         contentHeight: contentColumn.implicitHeight
@@ -83,6 +94,7 @@ Panel {
             iconComponent: Component {
               Text {
                 text: "󰐨"
+                textFormat: Text.PlainText
                 color: root.mirroring ? Color.accent : root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.display
@@ -110,6 +122,98 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
+          }
+
+          PanelSectionHeader {
+            visible: root.pairingPromptActive && root.pairingRequired && root.selectedAddress !== ""
+            text: root.t("pairNewReceiver")
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          Text {
+            visible: root.pairingPromptActive && root.pairingRequired && root.selectedAddress !== ""
+            width: parent.width
+            text: root.t("pinHelp")
+            textFormat: Text.PlainText
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Row {
+            visible: root.pairingPromptActive && root.pairingRequired && root.selectedAddress !== ""
+            width: parent.width
+            spacing: Style.spacing.sm
+
+            TextField {
+              id: pairingCode
+              width: Style.space(120)
+              placeholderText: root.t("pin")
+              maximumLength: 4
+              inputMethodHints: Qt.ImhDigitsOnly
+              validator: RegularExpressionValidator { regularExpression: /\d{0,4}/ }
+              onAccepted: if (pairButton.enabled) pairButton.clicked()
+            }
+
+            Button {
+              id: pairButton
+              text: root.t("pairAndConnect")
+              enabled: pairingCode.text.length === 4
+              onClicked: {
+                if (root.hostWidget) root.hostWidget.pair(pairingCode.text)
+                pairingCode.text = ""
+              }
+            }
+          }
+
+          Rectangle {
+            visible: root.virtualDisplayActive || root.virtualDisplayError !== ""
+            width: parent.width
+            implicitHeight: virtualBanner.implicitHeight + Style.spacing.md * 2
+            radius: Style.cornerRadius
+            color: Style.hoverFillFor(root.virtualDisplayActive ? Color.accent : root.foreground, root.foreground)
+            border.width: root.virtualDisplayActive ? 1 : 0
+            border.color: root.virtualDisplayActive ? Color.accent : "transparent"
+
+            Column {
+              id: virtualBanner
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.spacing.rowPaddingX
+              anchors.rightMargin: Style.spacing.rowPaddingX
+              spacing: Style.spacing.xs
+
+              Text {
+                visible: root.virtualDisplayActive
+                width: parent.width
+                text: root.t("virtualDisplayActive", { info: root.virtualDisplayInfo || "3840x2160@60 · scale 2" })
+                textFormat: Text.PlainText
+                color: Color.accent
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+
+              Text {
+                visible: root.virtualDisplayError !== ""
+                width: parent.width
+                text: root.virtualDisplayError
+                textFormat: Text.PlainText
+                color: Color.urgent
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+
+              Button {
+                visible: root.virtualDisplayActive
+                text: root.t("removeVirtualDisplay")
+                onClicked: if (root.hostWidget) root.hostWidget.disableVirtualDisplay()
+              }
+            }
           }
 
           PanelSeparator { foreground: root.foreground }
@@ -140,6 +244,10 @@ Panel {
               readonly property bool selected: modelData.address === root.selectedAddress
               readonly property bool paired: modelData.paired === true
               readonly property bool hovered: rowClick.containsMouse
+              readonly property string streamTarget: root.streamingAddress !== "" ? root.streamingAddress : root.selectedAddress
+              readonly property bool streaming: root.mirroring && modelData.address === streamTarget
+              readonly property bool settingUpExtend: root.extendSessionActive && !root.mirroring
+              readonly property bool pendingHere: selected && (root.pendingExtendStart || settingUpExtend)
 
               width: contentColumn.width
               implicitHeight: receiverContent.implicitHeight + Style.spacing.lg * 2
@@ -162,6 +270,7 @@ Panel {
                 Text {
                   id: receiverGlyph
                   text: receiverRow.paired ? "󰄬" : "󰐨"
+                  textFormat: Text.PlainText
                   color: receiverRow.paired ? Color.accent : root.dim
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.icon
@@ -207,6 +316,7 @@ Panel {
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
                   hoverEnabled: true
+                  enabled: !(root.pendingExtendStart || (root.extendSessionActive && !root.mirroring))
                   cursorShape: Qt.PointingHandCursor
                   onClicked: {
                     if (!root.hostWidget) return
@@ -222,19 +332,45 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
 
                   PanelActionButton {
-                    iconText: root.mirroring && receiverRow.selected ? "󰓛" : "󰐨"
-                    tooltipText: root.mirroring && receiverRow.selected ? root.t("stopTooltip") : root.t("mirrorTooltip")
+                    visible: !receiverRow.streaming && !receiverRow.pendingHere
+                    enabled: !root.mirroring && !root.pendingExtendStart && !root.extendSessionActive
+                    iconText: "󰐨"
+                    tooltipText: root.t("mirrorTooltip")
                     foreground: root.foreground
-                    hoverColor: root.mirroring && receiverRow.selected ? Color.urgent : Color.accent
+                    hoverColor: Color.accent
                     fontFamily: root.fontFamily
                     onClicked: {
                       if (!root.hostWidget) return
-                      if (root.mirroring && receiverRow.selected) root.hostWidget.stop()
-                      else {
-                        root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId)
-                        root.hostWidget.start("")
-                      }
+                      root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId)
+                      root.hostWidget.startMirror()
                     }
+                  }
+
+                  PanelActionButton {
+                    visible: !receiverRow.streaming && !receiverRow.pendingHere
+                    enabled: !root.mirroring && !root.pendingExtendStart && !root.extendSessionActive
+                    iconText: "󰍺"
+                    tooltipText: root.t("extendTooltip")
+                    foreground: root.foreground
+                    hoverColor: Color.accent
+                    fontFamily: root.fontFamily
+                    onClicked: {
+                      if (!root.hostWidget) return
+                      root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId)
+                      root.hostWidget.startExtend()
+                    }
+                  }
+
+                  PanelActionButton {
+                    visible: receiverRow.streaming || receiverRow.pendingHere
+                    iconText: "󰓛"
+                    tooltipText: receiverRow.pendingHere
+                      ? root.t("cancelExtendTooltip")
+                      : (root.extendSessionActive ? root.t("stopExtendTooltip") : root.t("stopTooltip"))
+                    foreground: root.foreground
+                    hoverColor: Color.urgent
+                    fontFamily: root.fontFamily
+                    onClicked: if (root.hostWidget) root.hostWidget.stop()
                   }
 
                   PanelActionButton {
@@ -249,13 +385,6 @@ Panel {
                 }
               }
             }
-          }
-
-          PanelSectionHeader {
-            visible: root.selectedAddress !== "" && root.receiverAvailable && root.pairingRequired && root.pairingPromptActive
-            text: root.t("pairNewReceiver")
-            foreground: root.foreground
-            fontFamily: root.fontFamily
           }
 
           PanelSeparator { visible: root.selectedAddress !== "" && root.receiverAvailable; foreground: root.foreground }
@@ -284,6 +413,7 @@ Panel {
             text: root.firewallManaged
               ? root.t("firewallManaged", { address: root.selectedAddress })
               : root.t("firewallHelp", { address: root.selectedAddress })
+            textFormat: Text.PlainText
             color: root.firewallManaged ? Color.accent : root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
@@ -308,44 +438,9 @@ Panel {
           }
 
           Text {
-            visible: root.selectedAddress !== "" && root.receiverAvailable && root.pairingRequired && root.pairingPromptActive
-            width: parent.width
-            text: root.t("pinHelp")
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            wrapMode: Text.WordWrap
-          }
-
-          Row {
-            visible: root.selectedAddress !== "" && root.receiverAvailable && root.pairingRequired && root.pairingPromptActive
-            width: parent.width
-            spacing: Style.spacing.sm
-
-            TextField {
-              id: pairingCode
-              width: Style.space(120)
-              placeholderText: root.t("pin")
-              maximumLength: 4
-              inputMethodHints: Qt.ImhDigitsOnly
-              validator: RegularExpressionValidator { regularExpression: /\d{0,4}/ }
-              onAccepted: pairButton.clicked()
-            }
-
-            Button {
-              id: pairButton
-              text: root.t("pairAndConnect")
-              enabled: root.selectedAddress !== "" && pairingCode.text.length === 4
-              onClicked: {
-                if (root.hostWidget) root.hostWidget.pair(pairingCode.text)
-                pairingCode.text = ""
-              }
-            }
-          }
-
-          Text {
             width: parent.width
             text: root.t("openReceiverList")
+            textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
@@ -353,6 +448,18 @@ Panel {
           }
         }
       }
+    }
+  }
+
+  Connections {
+    target: root
+    function onPairingPromptActiveChanged() {
+      if (!root.pairingPromptActive) return
+      Qt.callLater(function() {
+        if (!root.opened) return
+        panelScroll.contentY = 0
+        pairingCode.forceActiveFocus()
+      })
     }
   }
 }

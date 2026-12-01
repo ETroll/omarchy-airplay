@@ -63,7 +63,7 @@ def discovery():
   except ValueError:continue
   if a in seen:continue
   name=clean(re.sub(r"\\(\d{3})",lambda m:chr(int(m.group(1))),f[3]),NAMES) or a
-  m=re.search(r"(?:^|,)deviceid=([0-9A-Fa-f:]+)",f[9]); i=m.group(1) if m and IDS.fullmatch(m.group(1)) else ""
+  m=re.search(r'(?:^|[\s",])deviceid=([0-9A-Fa-f:]+)',f[9]); i=m.group(1) if m and IDS.fullmatch(m.group(1)) else ""
   print(f"{name}\t{a}\t{i}\t{int(i in c)}");seen.add(a)
   if len(seen)==32:return
 def firewall(q,a):
@@ -89,11 +89,48 @@ def network():
  if "dev" not in r:raise SystemExit(1)
  dev=r[r.index("dev")+1]; ip=subprocess.run(["ip","-o","-4","addr","show","dev",dev,"scope","global"],capture_output=True,text=True,timeout=3).stdout.split()
  print("\t".join((clean(dev,32),"","",next((x for x in ip if "/" in x),""),"")))
+def virtual_find():
+ try: r=subprocess.run(["hyprctl","monitors","-j"],capture_output=True,text=True,timeout=4)
+ except (subprocess.TimeoutExpired,FileNotFoundError): return None
+ if r.returncode!=0: return None
+ try: mons=json.loads(r.stdout)
+ except json.JSONDecodeError: return None
+ for m in mons:
+  if isinstance(m,dict) and m.get("name")=="AIRPLAY": return m
+ return None
+def virtual_fmt(m):
+ w=int(m.get("width",0)); h=int(m.get("height",0)); hz=round(float(m.get("refreshRate",60))); sc=m.get("scale",1)
+ sc_s=str(int(sc)) if float(sc).is_integer() else str(sc)
+ return f"{w}x{h}@{hz} · scale {sc_s}"
+def virtual_display(q,a):
+ if q=="virtual-status":
+  m=virtual_find()
+  if not m: raise SystemExit(1)
+  print(virtual_fmt(m)); return
+ if q=="virtual-off":
+  if virtual_find():
+   r=subprocess.run(["hyprctl","output","remove","AIRPLAY"],capture_output=True,text=True,timeout=4)
+   if r.returncode!=0: die(clean(r.stderr or r.stdout or "Failed to remove AIRPLAY output",160),1)
+  return
+ mode=a[0] if len(a)>=1 else "3840x2160@60"
+ scale=a[1] if len(a)>=2 else "2"
+ if not re.fullmatch(r"\d{3,4}x\d{3,4}@\d{2,3}",mode): die("Invalid virtual display mode")
+ if not re.fullmatch(r"(?:1|1\.5|2)",scale): die("Invalid virtual display scale")
+ if not virtual_find():
+  r=subprocess.run(["hyprctl","output","create","headless","AIRPLAY"],capture_output=True,text=True,timeout=4)
+  if r.returncode!=0: die(clean(r.stderr or r.stdout or "Failed to create AIRPLAY output",160),1)
+ expr=f'hl.monitor({{ output = "AIRPLAY", mode = "{mode}", position = "auto", scale = {scale} }})'
+ r=subprocess.run(["hyprctl","eval",expr],capture_output=True,text=True,timeout=4)
+ if r.returncode!=0: die(clean(r.stderr or r.stdout or "Failed to configure AIRPLAY output",160),1)
+ time.sleep(0.5)
+ m=virtual_find()
+ print(virtual_fmt(m) if m else f"{mode} · scale {scale}")
 def main():
  if len(sys.argv)<2:die("Missing command")
  q,a=sys.argv[1],sys.argv[2:]
  if q=="discover":return discovery()
  if q=="network":return network()
+ if q in ("virtual-status","virtual-on","virtual-off"):return virtual_display(q,a)
  if q in ("firewall-load","firewall-save","firewall-clear"):return firewall(q,a)
  if q in ("load","save","clear"):
   d=dfd("omarchy-airplay",q=="save")

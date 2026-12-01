@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.etroll.omarchy-airplay",
   "name": "AirPlay Mirror",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Karl Løland",
   "license": "MIT",
-  "description": "Discover AirPlay receivers and mirror the Omarchy desktop with DoubleTake.",
+  "description": "Discover AirPlay receivers and mirror or extend the Omarchy desktop with DoubleTake.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "AirPlay Mirror",
-    "description": "Discover, select, pair, start and stop AirPlay screen mirroring from the bar.",
+    "description": "Discover, select, pair, mirror or extend to an AirPlay receiver from the bar.",
     "category": "System",
     "aliases": [
       "airplay",
@@ -33,7 +33,9 @@
       "targetLatencyMs": 180,
       "portRange": "60000-60010",
       "audio": false,
-      "alwaysPromptForCapture": true
+      "alwaysPromptForCapture": true,
+      "virtualDisplayMode": "3840x2160@60",
+      "virtualDisplayScale": "2"
     },
     "schema": [
       {
@@ -104,6 +106,22 @@
         "label": "Choose capture source every time",
         "defaultValue": true,
         "description": "Show the portal's screen/window/region picker for every new mirroring session."
+      },
+      {
+        "key": "virtualDisplayMode",
+        "type": "enum",
+        "label": "Virtual display resolution",
+        "options": ["3840x2160@60", "2560x1440@60", "1920x1080@60"],
+        "defaultValue": "3840x2160@60",
+        "description": "Resolution for the dedicated headless AIRPLAY monitor."
+      },
+      {
+        "key": "virtualDisplayScale",
+        "type": "enum",
+        "label": "Virtual display scale",
+        "options": ["2", "1.5", "1"],
+        "defaultValue": "2",
+        "description": "UI scale for the dedicated AIRPLAY monitor (2 is recommended for 4K TVs)."
       }
     ]
   }
