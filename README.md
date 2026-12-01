@@ -129,13 +129,19 @@ automatically. If the plugin does not appear after a manifest change, run
 ## Use
 
 Click the AirPlay icon in the bar to open or close the receiver list. Click a
-receiver row to select it; click that row again to clear the selection. Use the
-screen icon on the right to start or stop mirroring.
+receiver row to select it; click that row again to clear the selection.
 
-For a new receiver, select it and press the screen icon once. Enter the PIN
-shown by the receiver, then choose **Pair & connect**. DoubleTake stores the
-receiver credential in `~/.config/doubletake/credentials.json` for later use.
-The PIN field is only shown after a connection has been attempted.
+Each receiver row has two one-click actions. The screen icon starts regular
+mirroring to that receiver. The extend icon creates the configured headless 4K
+**AIRPLAY** monitor and then starts DoubleTake so the TV becomes a separate
+extended desktop. Stop ends the session. If the session created the AIRPLAY
+monitor, stopping also removes it, so no ghost display is left behind.
+
+For a new receiver, start either action once. The PIN field appears at the top
+of the panel as soon as the receiver shows its PIN. Enter the four digits and
+choose **Pair & connect**; DoubleTake stays running while you type. DoubleTake
+stores the receiver credential in `~/.config/doubletake/credentials.json` for
+later use.
 
 The trash icon is shown only for paired receivers. It removes that receiver's
 saved DoubleTake credential, so the next connection must pair again. It does
@@ -164,6 +170,9 @@ omarchy-shell io.github.etroll.omarchy-airplay toggle
 omarchy-shell io.github.etroll.omarchy-airplay discover
 omarchy-shell io.github.etroll.omarchy-airplay select "Living Room" 192.168.1.50 AA:BB:CC:DD:EE:FF
 omarchy-shell io.github.etroll.omarchy-airplay unselect
+omarchy-shell io.github.etroll.omarchy-airplay startMirror
+omarchy-shell io.github.etroll.omarchy-airplay startExtend
+omarchy-shell io.github.etroll.omarchy-airplay stop
 ```
 
 ## Troubleshooting
