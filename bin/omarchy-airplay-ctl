@@ -63,8 +63,9 @@ def discovery():
   except ValueError:continue
   if a in seen:continue
   name=clean(re.sub(r"\\(\d{3})",lambda m:chr(int(m.group(1))),f[3]),NAMES) or a
+  port=int(f[8]) if f[8].isdigit() and 1<=int(f[8])<=65535 else 7000
   m=re.search(r"(?:^|,)deviceid=([0-9A-Fa-f:]+)",f[9]); i=m.group(1) if m and IDS.fullmatch(m.group(1)) else ""
-  print(f"{name}\t{a}\t{i}\t{int(i in c)}");seen.add(a)
+  print(f"{name}\t{a}\t{i}\t{int(i in c)}\t{port}");seen.add(a)
   if len(seen)==32:return
 def firewall(q,a):
  if not a or not IDS.fullmatch(a[0]):die("Invalid device ID")
@@ -105,9 +106,13 @@ def main():
     try:os.unlink("target.tsv",dir_fd=d)
     except FileNotFoundError:pass
    else:
-    if len(a)not in(2,3):die("Invalid target")
-    name=clean(a[0],NAMES);addr=str(ipaddress.ip_address(a[1]));i=a[2] if len(a)==3 and IDS.fullmatch(a[2]) else ""
-    write(d,"target.tsv",f"{name}\t{addr}\t{i}\n".encode())
+    if len(a)not in(2,3,4):die("Invalid target")
+    name=clean(a[0],NAMES);addr=str(ipaddress.ip_address(a[1]));i=a[2] if len(a)>=3 and IDS.fullmatch(a[2]) else ""
+    if len(a)==4:
+     if not a[3].isdigit() or not (1<=int(a[3])<=65535):die("Invalid port")
+     port=int(a[3])
+    else:port=7000
+    write(d,"target.tsv",f"{name}\t{addr}\t{i}\t{port}\n".encode())
   finally:os.close(d)
  elif q in ("paired","forget","clear-restore"):
   if len(a)!=1 or not IDS.fullmatch(a[0]):die("Invalid device ID")
