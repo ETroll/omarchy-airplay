@@ -211,7 +211,7 @@ Panel {
                   onClicked: {
                     if (!root.hostWidget) return
                     if (receiverRow.selected) root.hostWidget.clearSelection()
-                    else root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId)
+                    else root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId, receiverRow.modelData.port)
                   }
                 }
 
@@ -231,7 +231,7 @@ Panel {
                       if (!root.hostWidget) return
                       if (root.mirroring && receiverRow.selected) root.hostWidget.stop()
                       else {
-                        root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId)
+                        root.hostWidget.selectReceiver(receiverRow.modelData.name, receiverRow.modelData.address, receiverRow.modelData.deviceId, receiverRow.modelData.port)
                         root.hostWidget.start("")
                       }
                     }

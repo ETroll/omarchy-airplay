@@ -17,6 +17,7 @@ BarWidget {
   property string selectedName: ""
   property string selectedAddress: ""
   property string selectedDeviceId: ""
+  property int selectedPort: 7000
   property bool receiverAvailable: false
   property bool pairingRequired: false
   property bool pairingPromptActive: false
@@ -92,26 +93,38 @@ BarWidget {
     for (var i = 0; i < lines.length; i++) {
       if (lines[i] === "") continue
       var fields = lines[i].split("\t")
-      if (fields.length >= 2) found.push({
-        name: fields[0],
-        address: fields[1],
-        deviceId: fields[2] || "",
-        paired: fields[3] === "1"
-      })
+      if (fields.length >= 2) {
+        var p = fields.length >= 5 ? Number(fields[4]) : 7000
+        found.push({
+          name: fields[0],
+          address: fields[1],
+          deviceId: fields[2] || "",
+          paired: fields[3] === "1",
+          port: (p > 0 && p <= 65535) ? p : 7000
+        })
+      }
     }
     return found
   }
 
-  function selectReceiver(name, address, deviceId) {
+  function selectReceiver(name, address, deviceId, port) {
     root.selectedName = name
     root.selectedAddress = address
     root.selectedDeviceId = deviceId || ""
+    var resolvedPort = Number(port)
+    if (!(resolvedPort > 0 && resolvedPort <= 65535)) resolvedPort = 7000
     root.receiverAvailable = true
     root.pairingPromptActive = false
     for (var i = 0; i < root.receivers.length; i++) {
-      if (root.receivers[i].address === address) root.pairingRequired = !root.receivers[i].paired
+      if (root.receivers[i].address === address) {
+        root.pairingRequired = !root.receivers[i].paired
+        if (!(Number(port) > 0 && Number(port) <= 65535) && root.receivers[i].port > 0) {
+          resolvedPort = root.receivers[i].port
+        }
+      }
     }
-    saveProcess.command = [root.ctlPath, "save", name, address, root.selectedDeviceId]
+    root.selectedPort = resolvedPort
+    saveProcess.command = [root.ctlPath, "save", name, address, root.selectedDeviceId, String(root.selectedPort)]
     saveProcess.running = true
     root.checkPairing()
     root.refreshFirewallState()
@@ -146,6 +159,7 @@ BarWidget {
     root.selectedName = ""
     root.selectedAddress = ""
     root.selectedDeviceId = ""
+    root.selectedPort = 7000
     root.receiverAvailable = false
     root.pairingRequired = false
     root.pairingPromptActive = false
@@ -190,7 +204,8 @@ BarWidget {
         name: receiver.name,
         address: receiver.address,
         deviceId: receiver.deviceId,
-        paired: receiver.address === address ? paired : receiver.paired
+        paired: receiver.address === address ? paired : receiver.paired,
+        port: receiver.port || 7000
       })
     }
     root.receivers = updated
@@ -213,6 +228,10 @@ BarWidget {
     if (vaapiDriver !== "") command.push("LIBVA_DRIVER_NAME=" + vaapiDriver)
     command.push(executable)
     command.push("-target", root.selectedAddress)
+    if (root.selectedPort > 0 && root.selectedPort <= 65535 && root.selectedPort !== 7000) {
+      command.push("-port", String(root.selectedPort))
+    }
+    if (root.selectedDeviceId !== "") command.push("-device-id", root.selectedDeviceId)
     command.push("-port-range", portRange, "-video-codec", codec, "-hwaccel", encoder, "-fps", String(fps), "-target-latency-ms", String(latency))
     if (!root.boolSetting("audio", false)) command.push("-no-audio")
     if (pairCode !== "") command.push("-pair", "-code", pairCode)
@@ -305,6 +324,8 @@ BarWidget {
           root.selectedName = fields[0]
           root.selectedAddress = fields[1]
           root.selectedDeviceId = fields[2] || ""
+          var savedPort = fields.length >= 4 ? Number(fields[3]) : 7000
+          root.selectedPort = (savedPort > 0 && savedPort <= 65535) ? savedPort : 7000
           root.receiverAvailable = false
           root.checkPairing()
         }
@@ -466,9 +487,17 @@ BarWidget {
     onExited: function(code) {
       if (code === 0) {
         root.receivers = root.parseReceivers(discoverProcess.outText)
-        root.receiverAvailable = root.selectedAddress !== "" && root.receivers.some(function(receiver) {
-          return receiver.address === root.selectedAddress
-        })
+        var matched = null
+        for (var i = 0; i < root.receivers.length; i++) {
+          var r = root.receivers[i]
+          if (root.selectedAddress !== "" && r.address === root.selectedAddress) { matched = r; break }
+        }
+        root.receiverAvailable = matched !== null
+        if (matched && matched.port > 0 && matched.port !== root.selectedPort) {
+          root.selectedPort = matched.port
+          saveProcess.command = [root.ctlPath, "save", root.selectedName, root.selectedAddress, root.selectedDeviceId, String(root.selectedPort)]
+          saveProcess.running = true
+        }
         root.discoveryError = root.receivers.length === 0 ? root.t("noReceivers") : ""
       } else {
         root.receivers = []
