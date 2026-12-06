@@ -213,10 +213,12 @@ BarWidget {
     if (vaapiDriver !== "") command.push("LIBVA_DRIVER_NAME=" + vaapiDriver)
     command.push(executable)
     command.push("-target", root.selectedAddress)
+    if (root.selectedDeviceId !== "") command.push("-device-id", root.selectedDeviceId)
     command.push("-port-range", portRange, "-video-codec", codec, "-hwaccel", encoder, "-fps", String(fps), "-target-latency-ms", String(latency))
     if (!root.boolSetting("audio", false)) command.push("-no-audio")
-    if (pairCode !== "") command.push("-pair", "-code", pairCode)
-    return [root.runnerPath, "--timeout", "120", "--"].concat(command)
+    if (pairCode !== "") command.push("-pair")
+    // A mirroring session runs until it is stopped, so it gets no timeout.
+    return [root.runnerPath, "--timeout", "0", "--"].concat(command)
   }
 
   function launchStream(pairCode) {
@@ -225,6 +227,8 @@ BarWidget {
     var command = root.streamCommand(pairCode || "")
     if (command === null) { root.streamError = "Invalid DoubleTake settings"; root.injectPanel(); return "invalid-settings" }
     mirrorProcess.command = command
+    // The PIN goes in the environment, not on the command line where other processes can read it.
+    mirrorProcess.environment = pairCode ? { DOUBLETAKE_CODE: pairCode } : ({})
     mirrorProcess.running = true
     root.notify(root.t("mirroringTitle"), root.t("connecting", { name: root.selectedName }))
     root.injectPanel()
@@ -499,7 +503,9 @@ BarWidget {
           root.setReceiverPairing(root.selectedAddress, false)
           root.pairingPromptActive = true
         }
-        root.streamError = root.t("connectionFailed", { code: code })
+        var lines = String(mirrorProcess.errText).trim().split("\n")
+        var detail = lines.length > 0 ? lines[lines.length - 1].replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d(\.\d+)? /, "").slice(0, 200) : ""
+        root.streamError = root.t("connectionFailed", { code: code }) + (detail !== "" ? "\n" + detail : "")
         root.notify(root.t("connectionFailedTitle"), root.streamError)
       }
       mirrorProcess.errText = ""

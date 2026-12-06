@@ -40,6 +40,9 @@ def creds():
   return v
  except (UnicodeDecodeError,json.JSONDecodeError):die("Invalid DoubleTake credentials")
  finally:os.close(d)
+def unescape(s):
+ z=s.encode("utf-8","surrogateescape")
+ return re.sub(rb"\\(\d{3})",lambda m:bytes([int(m.group(1))&255]),z).decode("utf-8","replace")
 def discovery():
  try:p=subprocess.Popen(["avahi-browse","--resolve","--terminate","--parsable","_airplay._tcp"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
  except FileNotFoundError:die("avahi-browse is required",127)
@@ -56,19 +59,20 @@ def discovery():
   if len(out)>MAX:die("AirPlay discovery output exceeded limit",125)
  if p.returncode:die("AirPlay discovery failed",p.returncode)
  seen=set(); c=creds()
- for line in out.decode("utf-8","replace").splitlines():
+ for line in out.decode("utf-8","surrogateescape").splitlines():
   f=line.split(";")
   if len(f)<10 or f[0]!="=" or f[2]!="IPv4":continue
   try:a=str(ipaddress.IPv4Address(f[7]))
   except ValueError:continue
   if a in seen:continue
-  name=clean(re.sub(r"\\(\d{3})",lambda m:chr(int(m.group(1))),f[3]),NAMES) or a
-  m=re.search(r"(?:^|,)deviceid=([0-9A-Fa-f:]+)",f[9]); i=m.group(1) if m and IDS.fullmatch(m.group(1)) else ""
+  name=clean(unescape(f[3]),NAMES) or a
+  m=re.search(r"(?:^|[\s\",])deviceid=([0-9A-Fa-f:]+)",f[9]); i=m.group(1) if m and IDS.fullmatch(m.group(1)) else ""
   print(f"{name}\t{a}\t{i}\t{int(i in c)}");seen.add(a)
   if len(seen)==32:return
 def firewall(q,a):
  if not a or not IDS.fullmatch(a[0]):die("Invalid device ID")
- d=dfd("omarchy-airplay",q=="firewall-save")
+ try:d=dfd("omarchy-airplay",q=="firewall-save")
+ except FileNotFoundError:raise SystemExit(1 if q=="firewall-load" else 0)
  try:
   old=(read(d,"firewall.tsv",4096) or b"").decode("utf-8","strict").splitlines()
   if q=="firewall-load":
@@ -96,7 +100,8 @@ def main():
  if q=="network":return network()
  if q in ("firewall-load","firewall-save","firewall-clear"):return firewall(q,a)
  if q in ("load","save","clear"):
-  d=dfd("omarchy-airplay",q=="save")
+  try:d=dfd("omarchy-airplay",q=="save")
+  except FileNotFoundError:return
   try:
    if q=="load":
     z=read(d,"target.tsv",4096)
@@ -112,7 +117,8 @@ def main():
  elif q in ("paired","forget","clear-restore"):
   if len(a)!=1 or not IDS.fullmatch(a[0]):die("Invalid device ID")
   if q=="paired":raise SystemExit(0 if a[0] in creds() else 1)
-  d=dfd("doubletake")
+  try:d=dfd("doubletake")
+  except FileNotFoundError:return
   try:
    v=creds();v.pop(a[0],None) if q=="forget" else (v.get(a[0],{}).pop("restore_token",None) if isinstance(v.get(a[0]),dict) else None)
    write(d,"credentials.json",json.dumps(v,separators=(",",":")).encode())
